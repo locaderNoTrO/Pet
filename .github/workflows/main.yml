@@ -1,0 +1,79 @@
+name: NoTrO - Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install Unzip
+        run: sudo apt-get update && sudo apt-get install -y unzip rsync
+
+      - name: Extract ZIP Project
+        run: |
+          ZIP_FILE="NoTrO-pet-github.zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "ZIP file not found!"
+            exit 1
+          fi
+
+          mkdir extracted
+          unzip -q "$ZIP_FILE" -d extracted
+
+          PROJECT_DIR=$(dirname "$(find extracted -name package.json -print -quit)")
+
+          if [ ! -f "$PROJECT_DIR/package.json" ]; then
+            echo "Project files not found!"
+            exit 1
+          fi
+
+          rsync -a "$PROJECT_DIR/" "$GITHUB_WORKSPACE/" \
+            --exclude=".git"
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Create Android Project
+        run: npx cap add android
+
+      - name: Configure Android Permissions
+        run: node scripts/patch-android.js
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NoTrO-pet-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
